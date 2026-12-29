@@ -508,6 +508,7 @@ impl RpcServer {
                 tint: d.tint,
                 emissive: d.emissive,
                 cast_shadow: d.cast_shadow,
+                alpha: 1.0,
             })
             .collect();
         RenderRequest {
@@ -519,6 +520,7 @@ impl RpcServer {
             settings: self.settings_override.clone(),
             time: self.time,
             no_dynamic_shadows: false,
+            lights: Vec::new(),
         }
     }
 

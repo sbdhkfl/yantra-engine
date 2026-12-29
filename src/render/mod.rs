@@ -29,9 +29,11 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const MSAA_SAMPLES: u32 = 4;
 pub const SHADOW_SIZE: u32 = 2048;
 pub const MAX_SLOTS: usize = 4096;
+/// Maximum number of dynamic point lights honoured per frame.
+pub const MAX_POINT_LIGHTS: usize = 16;
 const SLOT_SIZE: usize = 256;
 const DRAW_UNIFORM_SIZE: usize = 128;
-const SCENE_UNIFORM_SIZE: usize = 368;
+const SCENE_UNIFORM_SIZE: usize = 368 + MAX_POINT_LIGHTS * 16 * 2 + 16;
 
 /// One dynamic draw call for a frame. `mesh` and `material` refer to meshes and
 /// materials registered on the renderer (from the scene libraries or via
@@ -44,6 +46,10 @@ pub struct DrawCall {
     pub tint: [f32; 4],
     pub emissive: Option<[f32; 3]>,
     pub cast_shadow: bool,
+    /// Opacity in `0..=1`. Values below 1 use the alpha-blended pipeline
+    /// (drawn after all opaque geometry, in `req.draws` order, no depth write,
+    /// no shadow casting).
+    pub alpha: f32,
 }
 
 impl DrawCall {
@@ -55,6 +61,7 @@ impl DrawCall {
             tint: [1.0, 1.0, 1.0, 1.0],
             emissive: None,
             cast_shadow: true,
+            alpha: 1.0,
         }
     }
 
@@ -83,6 +90,33 @@ impl DrawCall {
         self.cast_shadow = false;
         self
     }
+
+    /// Set opacity (`0..=1`). Anything below 1.0 renders in the alpha-blended
+    /// pass (no shadow, no depth write, drawn after opaque geometry in request order).
+    pub fn alpha(mut self, a: f32) -> Self {
+        self.alpha = a.clamp(0.0, 1.0);
+        if self.alpha < 0.999 {
+            self.cast_shadow = false;
+        }
+        self
+    }
+}
+
+/// A dynamic point light without shadows (torches, neon, explosions, headlights,
+/// muzzle flashes...). Up to [`MAX_POINT_LIGHTS`] are shaded per frame; the
+/// engine fades each light smoothly to zero at `radius`.
+#[derive(Clone, Debug)]
+pub struct PointLight {
+    pub pos: [f32; 3],
+    pub color: [f32; 3],
+    pub radius: f32,
+    pub intensity: f32,
+}
+
+impl PointLight {
+    pub fn new(pos: [f32; 3], color: [f32; 3], radius: f32, intensity: f32) -> Self {
+        Self { pos, color, radius: radius.max(0.05), intensity: intensity.max(0.0) }
+    }
 }
 
 /// Everything needed to render one frame.
@@ -99,6 +133,8 @@ pub struct RenderRequest {
     pub time: f32,
     /// When true, dynamic draws are skipped in the shadow pass (cheap frames).
     pub no_dynamic_shadows: bool,
+    /// Dynamic point lights (first [`MAX_POINT_LIGHTS`] are shaded).
+    pub lights: Vec<PointLight>,
 }
 
 impl Default for RenderRequest {
@@ -112,6 +148,7 @@ impl Default for RenderRequest {
             settings: None,
             time: 0.0,
             no_dynamic_shadows: false,
+            lights: Vec::new(),
         }
     }
 }
@@ -151,6 +188,12 @@ struct SceneUniform {
     fog_color: [f32; 4],
     water_color: [f32; 4],
     misc: [f32; 4],
+    /// xyz = world position, w = radius.
+    light_pos: [[f32; 4]; MAX_POINT_LIGHTS],
+    /// rgb = colour * intensity.
+    light_col: [[f32; 4]; MAX_POINT_LIGHTS],
+    /// x = active light count.
+    light_meta: [f32; 4],
 }
 
 #[repr(C)]
@@ -223,6 +266,8 @@ pub struct Renderer {
 
     // Pipelines
     main_pipeline: wgpu::RenderPipeline,
+    /// Same as `main_pipeline` but alpha-blended with depth writes disabled.
+    main_pipeline_blend: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     hud_pipeline: wgpu::RenderPipeline,
@@ -519,6 +564,50 @@ impl Renderer {
             multiview: None,
         });
 
+        // Alpha-blended variant for DrawCall::alpha(< 1): tested against the
+        // depth buffer but does not write it, drawn after all opaque geometry.
+        let main_pipeline_blend = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("yantra-main-pipeline-blend"),
+            layout: Some(&main_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &scene_shader,
+                entry_point: "vs_main",
+                compilation_options: Default::default(),
+                buffers: &[Vertex::layout()],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &scene_shader,
+                entry_point: "fs_main",
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: COLOR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLES,
+                ..Default::default()
+            },
+            multiview: None,
+        });
+
         let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("yantra-sky-pipeline"),
             layout: Some(&sky_pipeline_layout),
@@ -795,6 +884,7 @@ impl Renderer {
             tex_layout,
             shadow_layout,
             main_pipeline,
+            main_pipeline_blend,
             sky_pipeline,
             shadow_pipeline,
             hud_pipeline,
@@ -1188,6 +1278,18 @@ impl Renderer {
             (Mat4::IDENTITY, Mat4::IDENTITY)
         };
 
+        let mut light_pos = [[0.0f32; 4]; MAX_POINT_LIGHTS];
+        let mut light_col = [[0.0f32; 4]; MAX_POINT_LIGHTS];
+        let light_count = req.lights.len().min(MAX_POINT_LIGHTS);
+        for (i, l) in req.lights.iter().take(MAX_POINT_LIGHTS).enumerate() {
+            light_pos[i] = [l.pos[0], l.pos[1], l.pos[2], l.radius.max(0.05)];
+            light_col[i] = [
+                l.color[0] * l.intensity,
+                l.color[1] * l.intensity,
+                l.color[2] * l.intensity,
+                0.0,
+            ];
+        }
         let scene_u = SceneUniform {
             view_proj: view_proj.to_cols_array_2d(),
             inv_view_proj: inv_view_proj.to_cols_array_2d(),
@@ -1208,6 +1310,9 @@ impl Renderer {
             fog_color: [settings.fog_color[0], settings.fog_color[1], settings.fog_color[2], settings.shadow_strength],
             water_color: [settings.water_color[0], settings.water_color[1], settings.water_color[2], 1.0 / SHADOW_SIZE as f32],
             misc: [settings.ambient_intensity, aspect, 1.0 / SHADOW_SIZE as f32, 0.0],
+            light_pos,
+            light_col,
+            light_meta: [light_count as f32, 0.0, 0.0, 0.0],
         };
         self.queue.write_buffer(&self.scene_uniform_buf, 0, bytemuck::bytes_of(&scene_u));
         let shadow_u = ShadowUniform {
@@ -1222,6 +1327,7 @@ impl Renderer {
             slot: usize,
             triangle_count: u64,
             cast_shadow: bool,
+            alpha: f32,
         }
         let mut dyn_draws: Vec<DynDraw> = Vec::with_capacity(req.draws.len());
         let base_slot = self.static_slot_count;
@@ -1256,7 +1362,12 @@ impl Renderer {
                     1.0,
                 ],
                 params: [mat.uv_scale[0], mat.uv_scale[1], mat.roughness, mat.metallic],
-                flags: [if mat.water { 1.0 } else { 0.0 }, if mat.unlit { 1.0 } else { 0.0 }, 0.0, 0.0],
+                flags: [
+                    if mat.water { 1.0 } else { 0.0 },
+                    if mat.unlit { 1.0 } else { 0.0 },
+                    d.alpha.clamp(0.0, 1.0),
+                    0.0,
+                ],
             };
             let off = slot * SLOT_SIZE;
             self.cpu_slots[off..off + DRAW_UNIFORM_SIZE].copy_from_slice(&u.to_slot_bytes());
@@ -1265,7 +1376,8 @@ impl Renderer {
                 material: gpu_mat,
                 slot,
                 triangle_count: (gpu_mesh.index_count / 3) as u64,
-                cast_shadow: d.cast_shadow,
+                cast_shadow: d.cast_shadow && d.alpha >= 0.999,
+                alpha: d.alpha.clamp(0.0, 1.0),
             });
         }
         if !missing_meshes.is_empty() {
@@ -1372,6 +1484,23 @@ impl Renderer {
                 triangles += (b.index_count / 3) as u64;
             }
             for d in &dyn_draws {
+                if d.alpha >= 0.999 {
+                    pass.set_bind_group(1, &self.draw_bind_group, &[(d.slot * SLOT_SIZE) as u32]);
+                    pass.set_bind_group(2, &d.material.bind_group, &[]);
+                    pass.set_vertex_buffer(0, d.mesh.vbuf.slice(..));
+                    pass.set_index_buffer(d.mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..d.mesh.index_count, 0, 0..1);
+                    draw_calls += 1;
+                    triangles += d.triangle_count;
+                }
+            }
+            // Transparent draws: alpha-blended, depth-tested, no depth writes,
+            // in request order after all opaque geometry.
+            pass.set_pipeline(&self.main_pipeline_blend);
+            for d in &dyn_draws {
+                if d.alpha >= 0.999 {
+                    continue;
+                }
                 pass.set_bind_group(1, &self.draw_bind_group, &[(d.slot * SLOT_SIZE) as u32]);
                 pass.set_bind_group(2, &d.material.bind_group, &[]);
                 pass.set_vertex_buffer(0, d.mesh.vbuf.slice(..));

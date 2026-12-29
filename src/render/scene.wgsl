@@ -17,6 +17,9 @@ struct SceneUniform {
     fog_color: vec4<f32>,     // rgb, w = shadow strength
     water_color: vec4<f32>,   // rgb, w = shadow texel size (uv)
     misc: vec4<f32>,          // x = ambient intensity, y = aspect, z = shadow map texel, w = unused
+    light_pos: array<vec4<f32>, 16>, // xyz = world position, w = radius
+    light_col: array<vec4<f32>, 16>, // rgb = colour * intensity
+    light_meta: vec4<f32>,    // x = active light count
 };
 
 struct DrawUniform {
@@ -138,6 +141,30 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color = base_rgb * (sun + ambient) + spec;
         let emis = draw.emissive.rgb * draw.emissive.w * (0.28 + night * 1.85);
         color += emis;
+
+        // Dynamic point lights (unshadowed, smooth fade to zero at radius).
+        let lcount = i32(scene.light_meta.x);
+        if (lcount > 0) {
+            var pl = vec3<f32>(0.0);
+            for (var li = 0; li < 16; li = li + 1) {
+                if (li >= lcount) {
+                    break;
+                }
+                let lp = scene.light_pos[li];
+                let to_l = lp.xyz - in.world_pos;
+                let d2 = dot(to_l, to_l);
+                let r = max(lp.w, 0.05);
+                if (d2 < r * r) {
+                    let dist = sqrt(d2);
+                    let ldir = to_l / max(dist, 0.0001);
+                    let win = clamp(1.0 - dist / r, 0.0, 1.0);
+                    let att = win * win / (1.0 + 0.55 * d2);
+                    let nl = max(dot(n, ldir), 0.0);
+                    pl += scene.light_col[li].rgb * (att * nl * 2.2);
+                }
+            }
+            color += base_rgb * pl;
+        }
     }
 
     let dist = length(scene.cam_pos.xyz - in.world_pos);
@@ -145,7 +172,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     color = mix(color, scene.fog_color.rgb, clamp(fog, 0.0, 0.94));
     color *= scene.sky_top.w;
     color = aces(color);
-    return vec4<f32>(color, 1.0);
+    // Alpha comes from DrawCall::alpha (flags.z); 1.0 for every opaque draw.
+    return vec4<f32>(color, draw.flags.z);
 }
 
 // ---------------------------------------------------------------------------

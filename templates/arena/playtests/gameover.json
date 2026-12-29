@@ -1,0 +1,36 @@
+{
+  "fps": 30,
+  "duration": 8.0,
+  "width": 1280,
+  "height": 720,
+  "inputs": [
+    {"from": 0.08, "to": 0.16, "keys": ["Enter"]},
+    {"from": 6.20, "to": 6.28, "keys": ["Enter"]}
+  ],
+  "events": [
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": 2.1, "z": 0.0}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": -2.1, "z": 0.0}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": 0.0, "z": 2.1}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": 0.0, "z": -2.1}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": 1.6, "z": 1.6}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": -1.6, "z": 1.6}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": 1.6, "z": -1.6}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": -1.6, "z": -1.6}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": 2.6, "z": 1.2}},
+    {"time": 1.0, "name": "spawn_enemy", "data": {"x": -2.6, "z": -1.2}}
+  ],
+  "shots": [
+    {"time": 2.4, "path": "01_swarmed.png"},
+    {"time": 5.2, "path": "02_game_over.png"},
+    {"time": 7.4, "path": "03_restarted.png"}
+  ],
+  "expect": [
+    {"time": 1.0, "path": "mode", "equals": "playing"},
+    {"time": 2.5, "path": "hp", "lte": 100},
+    {"time": 6.0, "path": "mode", "equals": "game_over"},
+    {"time": 6.1, "path": "hp", "equals": 0},
+    {"time": 7.5, "path": "mode", "equals": "playing"},
+    {"time": 7.5, "path": "hp", "equals": 100},
+    {"time": 7.5, "path": "score", "equals": 0}
+  ]
+}

@@ -46,11 +46,14 @@ pub mod prelude {
     pub use crate::input::InputState;
     pub use crate::mesh::{MeshBuilder, MeshData, Vertex};
     pub use crate::progress::Progress;
-    pub use crate::render::{DrawCall, RenderRequest, Renderer};
+    pub use crate::render::{DrawCall, PointLight, RenderRequest, Renderer, MAX_POINT_LIGHTS};
     pub use crate::scene::{
         Camera, Collider, Entity, Material, Scene, SceneSettings, Severity, Transform,
     };
-    pub use crate::script::{run_headless, HeadlessReport, InputSpan, Script, ScriptEvent, Shot, Simulation};
+    pub use crate::script::{
+        format_checks, run_headless, CheckResult, Expect, HeadlessReport, InputSpan, Script, ScriptEvent, Shot,
+        Simulation,
+    };
     pub use crate::window::{run_windowed, WindowConfig};
     pub use glam::{Mat4, Quat, Vec2, Vec3};
 }

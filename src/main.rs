@@ -64,6 +64,100 @@ enum Command {
         #[arg(long, default_value = "playtest_out")]
         out: PathBuf,
     },
+    /// Create a starter game project (Neon Arena) with AGENTS.md and playtests.
+    Init {
+        /// Target folder (created if missing)
+        dir: PathBuf,
+        /// Overwrite files that already exist
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print the Yantra agent skill, one reference, or install it for coding agents.
+    Skill {
+        /// Print one reference (engine, game-loop, script-playtests, cli, shilpi-assets)
+        #[arg(long = "ref", value_name = "NAME")]
+        reference: Option<String>,
+        /// Write the skill to ~/.claude/skills/yantra (or --dir)
+        #[arg(long)]
+        install: bool,
+        /// Skill folder for --install / --check (default ~/.claude/skills/yantra)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Compare an installed skill with this binary; exit 1 if stale or missing
+        #[arg(long)]
+        check: bool,
+    },
+}
+
+/// Agent skill files embedded into the binary (`yantra skill ...`).
+const SKILL_FILES: &[(&str, &str)] = &[
+    ("SKILL.md", include_str!("../skill/SKILL.md")),
+    ("references/engine.md", include_str!("../skill/references/engine.md")),
+    ("references/game-loop.md", include_str!("../skill/references/game-loop.md")),
+    ("references/script-playtests.md", include_str!("../skill/references/script-playtests.md")),
+    ("references/cli.md", include_str!("../skill/references/cli.md")),
+    ("references/shilpi-assets.md", include_str!("../skill/references/shilpi-assets.md")),
+];
+
+fn skill_file(name: &str) -> Option<&'static str> {
+    let n = name.trim();
+    let n = n.strip_prefix("references/").unwrap_or(n);
+    let n = n.strip_suffix(".md").unwrap_or(n);
+    if n.is_empty() || n == "skill" {
+        return Some(SKILL_FILES[0].1);
+    }
+    let want = format!("references/{n}.md");
+    SKILL_FILES
+        .iter()
+        .find(|(p, _)| *p == want || *p == n)
+        .map(|(_, c)| *c)
+}
+
+fn default_skill_dir() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".claude").join("skills").join("yantra")
+}
+
+fn init_project(dir: &std::path::Path, force: bool) -> anyhow::Result<()> {
+    let yantra_path = env!("CARGO_MANIFEST_DIR").replace('\\', "/");
+    let files: Vec<(String, String)> = vec![
+        (
+            "Cargo.toml".into(),
+            include_str!("../templates/arena/Cargo.toml.tmpl").replace("__YANTRA_PATH__", &yantra_path),
+        ),
+        ("src/main.rs".into(), include_str!("../templates/arena/src/main.rs").to_string()),
+        ("AGENTS.md".into(), include_str!("../templates/arena/AGENTS.md").to_string()),
+        ("playtests/smoke.json".into(), include_str!("../templates/arena/playtests/smoke.json").to_string()),
+        ("playtests/gameover.json".into(), include_str!("../templates/arena/playtests/gameover.json").to_string()),
+        (".gitignore".into(), "/target\n/out\n".to_string()),
+    ];
+    std::fs::create_dir_all(dir)?;
+    let mut written = 0usize;
+    let mut skipped = 0usize;
+    for (rel, content) in &files {
+        let path = dir.join(rel);
+        if path.exists() && !force {
+            skipped += 1;
+            println!("skip   {} (exists)", path.display());
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        std::fs::write(&path, content)?;
+        written += 1;
+        println!("write  {}", path.display());
+    }
+    println!("\n{written} written, {skipped} skipped. Next:");
+    println!("  cd {}", dir.display());
+    println!("  cargo run --release");
+    println!("  cargo run -- --script playtests/smoke.json --out out/smoke");
+    Ok(())
 }
 
 /// Minimal simulation that renders a static scene (used for `yantra script` smoke tests).
@@ -211,6 +305,55 @@ fn run() -> anyhow::Result<()> {
             };
             let report = run_headless(&mut sim, &mut renderer, &sc, &out)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
+            if !report.passed() {
+                std::process::exit(2);
+            }
+        }
+        Command::Init { dir, force } => init_project(&dir, force)?,
+        Command::Skill { reference, install, dir, check } => {
+            if check {
+                let base = dir.unwrap_or_else(default_skill_dir);
+                let mut problems: Vec<String> = Vec::new();
+                for (rel, content) in SKILL_FILES {
+                    let p = base.join(rel);
+                    match std::fs::read_to_string(&p) {
+                        Ok(existing) if existing == *content => {}
+                        Ok(_) => problems.push(format!("stale:   {}", p.display())),
+                        Err(_) => problems.push(format!("missing: {}", p.display())),
+                    }
+                }
+                if problems.is_empty() {
+                    println!("skill at {} is up to date ({} files)", base.display(), SKILL_FILES.len());
+                } else {
+                    for p in &problems {
+                        println!("{p}");
+                    }
+                    std::process::exit(1);
+                }
+            } else if install {
+                let base = dir.unwrap_or_else(default_skill_dir);
+                for (rel, content) in SKILL_FILES {
+                    let p = base.join(rel);
+                    if let Some(parent) = p.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(&p, content)?;
+                }
+                println!("installed yantra skill ({} files) to {}", SKILL_FILES.len(), base.display());
+            } else if let Some(name) = reference {
+                match skill_file(&name) {
+                    Some(content) => print!("{content}"),
+                    None => {
+                        let names: Vec<String> = SKILL_FILES
+                            .iter()
+                            .map(|(p, _)| p.trim_start_matches("references/").trim_end_matches(".md").to_string())
+                            .collect();
+                        anyhow::bail!("unknown reference '{name}'; available: {}", names.join(", "));
+                    }
+                }
+            } else {
+                print!("{}", SKILL_FILES[0].1);
+            }
         }
     }
     Ok(())

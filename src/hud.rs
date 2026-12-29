@@ -359,6 +359,22 @@ impl HudBatch {
         self.quad_raw(p, u, c, HUD_TEX_USER_BASE + id);
     }
 
+    /// Draw a registered HUD image centred on `(cx, cy)` and rotated by `rotation`
+    /// radians (clockwise on screen). This is the sprite primitive for 2D games:
+    /// register your art once with [`HudBatch::add_image`], then call `sprite` for
+    /// every instance (use the `uv` rect to pick an atlas frame). `color` multiplies
+    /// (alpha fades).
+    pub fn sprite(&mut self, id: u32, cx: f32, cy: f32, w: f32, h: f32, rotation: f32, uv: [f32; 4], color: [f32; 4]) {
+        let c = linear_color(color);
+        let (s, co) = rotation.sin_cos();
+        let hw = w * 0.5;
+        let hh = h * 0.5;
+        let corner = |dx: f32, dy: f32| [cx + dx * co - dy * s, cy + dx * s + dy * co];
+        let p = [corner(-hw, -hh), corner(hw, -hh), corner(hw, hh), corner(-hw, hh)];
+        let u = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]];
+        self.quad_raw(p, u, c, HUD_TEX_USER_BASE + id);
+    }
+
     /// Axis-aligned filled bar (health / progress / speed).
     pub fn bar(&mut self, x: f32, y: f32, w: f32, h: f32, frac: f32, bg: [f32; 4], fg: [f32; 4], border: [f32; 4]) {
         self.rect(x - 2.0, y - 2.0, w + 4.0, h + 4.0, bg);

@@ -1,0 +1,35 @@
+{
+  "fps": 30,
+  "duration": 12.0,
+  "width": 1280,
+  "height": 720,
+  "inputs": [
+    {"from": 0.10, "to": 0.18, "keys": ["Enter"]},
+    {"from": 1.00, "to": 2.60, "keys": ["D"]},
+    {"from": 2.70, "to": 4.20, "keys": ["S"]},
+    {"from": 4.30, "to": 5.40, "keys": ["A", "W"]},
+    {"from": 5.45, "to": 5.56, "keys": ["Space"]},
+    {"from": 5.80, "to": 7.00, "keys": ["W"]},
+    {"from": 7.10, "to": 7.20, "keys": ["Space"]},
+    {"from": 7.40, "to": 8.80, "keys": ["D"]},
+    {"from": 8.90, "to": 9.90, "keys": ["Right"]},
+    {"from": 10.0, "to": 11.4, "keys": ["Down", "A"]}
+  ],
+  "shots": [
+    {"time": 0.06, "path": "01_title.png"},
+    {"time": 2.4, "path": "02_wave1.png"},
+    {"time": 5.2, "path": "03_fight.png"},
+    {"time": 11.6, "path": "04_wave2.png"}
+  ],
+  "expect": [
+    {"time": 0.06, "path": "mode", "equals": "title"},
+    {"time": 1.0, "path": "mode", "equals": "playing"},
+    {"time": 4.0, "path": "kills", "gte": 1},
+    {"time": 8.9, "path": "score", "gte": 500},
+    {"time": 11.6, "path": "mode", "equals": "playing"},
+    {"time": 11.6, "path": "wave", "gte": 2},
+    {"time": 11.6, "path": "kills", "gte": 6},
+    {"time": 11.6, "path": "hp", "gte": 1},
+    {"time": 11.6, "path": "fx_spawned", "gte": 50}
+  ]
+}

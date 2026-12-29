@@ -1,8 +1,8 @@
-﻿[package]
+[package]
 name = "yantra"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Yantra: an AI-agent-native 3D game engine in Rust (wgpu renderer, deterministic simulation, headless capture, JSON-RPC control)."
+description = "Yantra: an AI-agent-native 3D game engine in Rust (wgpu renderer with point lights and alpha blending, headless capture, scripted playtests with assertions, starter game generator, agent skill, JSON-RPC control)."
 license = "MIT"
 
 [dependencies]
