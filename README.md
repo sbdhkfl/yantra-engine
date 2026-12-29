@@ -157,8 +157,15 @@ Building Kathmandu (Shilpi) [██████████████░░░
 | [shilpi-3d](../shilpi) | 3D creation suite on Yantra: procedural textures, architecture, vehicles, characters, the Kathmandu world generator. Depends on `../yantra`. |
 | [ktm-heat](../ktm-heat) | Open-world Kathmandu action game built with both. Depends on `../yantra` and `../shilpi`. |
 
-Clone them **side by side** in one folder so the relative path dependencies resolve, e.g.
-`git clone https://github.com/sbdhkfl/yantra-engine && git clone https://github.com/sbdhkfl/shilpi-3d && git clone https://github.com/sbdhkfl/ktm-heat`.
+Shilpi and KTM Heat depend on this repo through the relative path `../yantra`, and KTM Heat also
+depends on `../shilpi`, so clone the family **side by side using the folder names `yantra`,
+`shilpi` and `ktm-heat`**:
+
+```powershell
+git clone https://github.com/sbdhkfl/yantra-engine yantra
+git clone https://github.com/sbdhkfl/shilpi-3d shilpi
+git clone https://github.com/sbdhkfl/ktm-heat
+```
 
 ## Tests
 
