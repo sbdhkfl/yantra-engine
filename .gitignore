@@ -1,0 +1,4 @@
+/target
+/out_demo
+/playtest_out
+*.log
